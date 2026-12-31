@@ -1,0 +1,86 @@
+name: PoE2 ledger
+on:
+  schedule: [{cron: "17 * * * *"}]
+  workflow_dispatch:
+permissions: {contents: write, pages: write, id-token: write}
+concurrency: ledger
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cat > build.py <<'PY'
+          import json,re,os,time,urllib.request,urllib.parse
+          UA={'User-Agent':'poe2-ledger (github.com/'+os.environ.get('GITHUB_REPOSITORY','local')+')'}
+          def get(u):
+              return json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60))
+          N='https://poe.ninja/poe2/api/economy/'
+          league=get(N+'leagues')[0]['id']
+          raw='https://raw.githubusercontent.com/repoe-fork/poe2/HEAD/data/'
+          items={}
+          skip=re.compile('Hidden|Heist|Microtransaction|Delve|Convention|Quest|InstanceLocal|Pantheon|GiftBox|Incursion|Labyrinth|Sentinel|Incubator|Archnemesis')
+          gear=re.compile('Armour|Helmet|Gloves|Boots|Shield|Buckler|Targe|Focus|Hand|Warstaff|Crossbow|Bow$|Spear|Talisman|Dagger|Claw|Flail|Wand|Staff|Sceptre|Amulet|Ring|Belt|Quiver|Flask|Jewel|^Map$|Tower')
+          for x in get(raw+'base_items.json').values():
+              c,n=x.get('item_class',''),x.get('name','')
+              if x.get('release_state')=='released' and n and '[' not in n and not skip.search(c):
+                  items[n]=[n,c,2 if 'Skill Gem' in c else 3 if gear.search(c) else 1]
+          u=get(raw+'uniques.json')
+          for x in (u.values() if isinstance(u,dict) else u):
+              if '[' not in x['name']: items[x['name']]=[x['name'],'Unique '+x['item_class'],1]
+          price,cur,failed={},set(),[]
+          EX='Currency Fragments Abyss UncutGems LineageSupportGems Essences SoulCores Idols Runes Ritual Expedition Delirium Breach Verisium Forgemarks'.split()
+          ST='UniqueWeapons UniqueArmours UniqueAccessories UniqueFlasks UniqueCharms UniqueJewels UniqueSanctumRelics UniqueTablets PrecursorTablets'.split()
+          for kind,types in (('exchange/current',EX),('stash/current/item',ST)):
+              for t in types:
+                  try:
+                      j=get(N+kind+'/overview?'+urllib.parse.urlencode({'league':league,'type':t}))
+                      core=j.get('core',{})
+                      names={i['id']:i['name'] for i in core.get('items',[])+j.get('items',[])}
+                      k=1 if core.get('primary')=='divine' else core['rates']['divine']
+                      for l in j['lines']:
+                          n=l.get('name') or names.get(l['id'])
+                          if n and l.get('primaryValue'):
+                              price[n]=l['primaryValue']*k
+                              items.setdefault(n,[n,t,1])
+                              if kind[0]=='e': cur.add(n)
+                  except Exception as e:
+                      failed.append(t); print(t,e)
+                  time.sleep(2)
+          if not price: raise SystemExit('No prices fetched; keeping the old page')
+          try: hist=json.load(open('history.json'))
+          except Exception: hist={}
+          if hist.get('league')!=league: hist={'league':league,'rows':[]}
+          rows=hist['rows']
+          for r in items.values():
+              n=r[0]; p=price.get(n); sig=''
+              past=[h[n] for h in rows if n in h]
+              if n in cur and n!='Divine Orb' and p and len(past)>=24:
+                  d=(p/(sum(past)/len(past))-1)*100
+                  sig=('Convert to Divine' if d>=8 else 'Hold' if d<=-8 else 'No clear edge')+' (%+.0f%%)'%d
+              r+= [float('%.4g'%p) if p else 0, sig]
+          hist['rows']=(rows+[{n:price[n] for n in cur}])[-168:]
+          json.dump(hist,open('history.json','w'),separators=(',',':'))
+          data=json.dumps({'l':league,'t':int(time.time()),'f':failed,'i':sorted(items.values(),key=lambda r:-r[3])}).replace('<','\\u003c')
+          page='''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Divine Ledger</title>
+          <style>:root{color-scheme:light dark}body{font:16px system-ui;margin:0 auto;max-width:38rem;padding:12px}input,select{font:inherit;width:100%;box-sizing:border-box;min-height:44px;margin:4px 0}div.r{border-top:1px solid #8884;padding:10px 0}small{opacity:.7;display:block}</style>
+          <h1>Divine Ledger</h1><p id="h"></p><select id="f"><option value="0">All items</option><option value="1">Farmable</option><option value="2">Craftable</option></select><input id="q" placeholder="Search items"><div id="o"></div>
+          <script>const D=__D__;h.textContent=D.l+', updated '+new Date(D.t*1000).toLocaleString()+(D.f.length?'. Failed: '+D.f.join(', '):'');
+          function draw(){const s=q.value.toLowerCase(),b=+f.value;o.textContent='';D.i.filter(r=>(!b||r[2]&b)&&(r[0]+' '+r[1]).toLowerCase().includes(s)).slice(0,100).forEach(r=>{const d=document.createElement('div');d.className='r';d.textContent=r[0]+(r[3]?': '+r[3]+' div':'');const m=document.createElement('small');m.textContent=r[1]+(r[4]?'. '+r[4]:'');d.append(m);o.append(d)})}
+          q.oninput=f.onchange=draw;draw()</script>'''
+          os.makedirs('site',exist_ok=True)
+          open('site/index.html','w').write(page.replace('__D__',data))
+          print(len(items),'items',len(price),'priced',failed)
+          PY
+          python3 build.py
+      - run: |
+          git config user.name ledger-bot
+          git config user.email ledger-bot@users.noreply.github.com
+          git add history.json
+          git commit -m "price history" || true
+          git push
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+      - id: d
+        uses: actions/deploy-pages@v4
