@@ -5,11 +5,10 @@ on:
 permissions: {contents: write, pages: write, id-token: write}
 concurrency: ledger
 jobs:
-  run:
+  build:
     runs-on: ubuntu-latest
-    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           cat > build.py <<'PY'
           import json,re,os,time,urllib.request,urllib.parse
@@ -83,7 +82,12 @@ jobs:
           git add history.json
           git commit -m "price history" || true
           git push
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with: {path: site}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: {name: github-pages, url: "${{ steps.d.outputs.page_url }}"}
+    steps:
       - id: d
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
