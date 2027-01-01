@@ -64,12 +64,20 @@ jobs:
           data=json.dumps({'l':league,'t':int(time.time()),'f':failed,'i':sorted(items.values(),key=lambda r:-r[3])}).replace('<','\\u003c')
           page='''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Divine Ledger</title>
           <style>:root{color-scheme:light dark}body{font:16px system-ui;margin:0 auto;max-width:38rem;padding:12px}input,select{font:inherit;width:100%;box-sizing:border-box;min-height:44px;margin:4px 0}div.r{border-top:1px solid #8884;padding:10px 0}small{opacity:.7;display:block}</style>
-          <h1>Divine Ledger</h1><p id="h"></p><select id="f"><option value="0">All items</option><option value="1">Farmable</option><option value="2">Craftable</option></select><select id="c"><option value="">Any price</option><option value="d">Divine range (1 div or more)</option><option value="c">Chaos range (1 chaos up to 1 div)</option><option value="e">Exalted range (under 1 chaos)</option></select><select id="s"><option value="1">Highest price first</option><option value="-1">Lowest price first</option></select><input id="q" placeholder="Search items"><div id="o"></div>
+          <h1>Divine Ledger</h1><p id="h"></p><h2>Price my item</h2><input id="pn" list="names" placeholder="Unique or currency name"><datalist id="names"></datalist>
+          <input id="pl" inputmode="decimal" placeholder="Or: prices of similar trade listings, e.g. 5 6 6 8"><select id="pu"><option>Exalted</option><option>Chaos</option><option selected>Divine</option></select><p id="pr" role="status"></p><h2>Price list</h2><select id="f"><option value="0">All items</option><option value="1">Farmable</option><option value="2">Craftable</option></select><select id="c"><option value="">Any price</option><option value="d">Divine range (1 div or more)</option><option value="c">Chaos range (1 chaos up to 1 div)</option><option value="e">Exalted range (under 1 chaos)</option></select><select id="s"><option value="1">Highest price first</option><option value="-1">Lowest price first</option></select><input id="q" placeholder="Search items"><div id="o"></div>
           <script>const D=__D__;h.textContent=D.l+', updated '+new Date(D.t*1000).toLocaleString()+(D.f.length?'. Failed: '+D.f.join(', '):'');
           const val=n=>(D.i.find(r=>r[0]===n)||[])[3]||0,CH=val('Chaos Orb'),EX=val('Exalted Orb');
           function draw(){const t=q.value.toLowerCase(),b=+f.value,k=c.value,dir=+s.value;o.textContent='';
           const band=v=>!k||(v>0&&(v>=1?'d':CH&&v>=CH?'c':'e')===k);
           const show=v=>k==='c'&&CH?+(v/CH).toPrecision(3)+' chaos':k==='e'&&EX?+(v/EX).toPrecision(3)+' ex':+v.toPrecision(3)+' div';D.i.filter(r=>(!b||r[2]&b)&&band(r[3])&&(r[0]+' '+r[1]).toLowerCase().includes(t)).sort((x,y)=>(!x[3]-!y[3])||dir*(y[3]-x[3])).slice(0,100).forEach(r=>{const d=document.createElement('div');d.className='r';d.textContent=r[0]+(r[3]?': '+show(r[3]):'');const m=document.createElement('small');m.textContent=r[1]+(r[4]?'. '+r[4]:'');d.append(m);o.append(d)})}
+          D.i.filter(r=>r[3]).forEach(r=>{const x=document.createElement('option');x.value=r[0];names.append(x)});
+          const orb=v=>v>=1?+v.toPrecision(3)+' Divine':CH&&v>=CH?+(v/CH).toPrecision(3)+' Chaos':EX?+(v/EX).toPrecision(3)+' Exalted':+v.toPrecision(3)+' Divine';
+          function price(){const a=pl.value.split(/[ ,;]+/).map(Number).filter(x=>x>0).sort((x,y)=>x-y),n=pn.value.trim().toLowerCase(),r=D.i.find(r=>r[0].toLowerCase()===n);
+          if(a.length){if(a.length<3){pr.textContent='Enter at least 3 listing prices.';return}const mid=a[Math.floor(a.length/2)],g=a.filter(x=>x>=mid*0.6).slice(0,5),m=g[Math.floor((g.length-1)/2)];pr.textContent='Quick sale: '+g[0]+' '+pu.value+'. Fair price: '+m+' '+pu.value+(g.length<3?'. Few close listings, so treat this as a guess.':'')}
+          else if(r&&r[3])pr.textContent='List at about '+orb(r[3])+' (poe.ninja). Rolls and corruption can change a unique a lot.';
+          else pr.textContent=n?'No poe.ninja price. Enter similar listing prices instead.':''}
+          pn.oninput=pl.oninput=pu.onchange=price;
           q.oninput=f.onchange=c.onchange=s.onchange=draw;draw()</script>'''
           os.makedirs('site',exist_ok=True)
           open('site/index.html','w').write(page.replace('__D__',data))
